@@ -53,6 +53,7 @@ import {
   advanceRows,
   calculateBalances,
   calculateNetWorth,
+  cardRewardCapSummary,
   cardStatementBoundary,
   cardStatementPeriod,
   cardStatementPeriods,
@@ -679,6 +680,7 @@ function AccountDetailPage({ store, accountId, onPush, onEditTransaction, filter
   }
   const customRangeLabel = `${filter.from || '最早紀錄'} ～ ${filter.to || '今天'}`
   const flowPeriodLabel = accountFlowPeriodLabel(period, hasCustomDates)
+  const rewardCap = cardRewardCapSummary(account, store.data.transactions)
   return <main className="workspace-page">
     <section className="account-overview-v2">
       <div className="account-overview-balance"><span className="account-balance-currency">{account.currency}</span><strong className={moneyTone(displayBalance)}>{money(displayBalance, account.currency)}</strong><span>目前餘額</span></div>
@@ -687,6 +689,17 @@ function AccountDetailPage({ store, accountId, onPush, onEditTransaction, filter
         <span><b className="expense-text">-{money(expense, account.currency)}</b><small>{flowPeriodLabel}支出</small></span>
         <span><b className={moneyTone(netTransfer)}>{netTransfer > 0 ? '+' : ''}{money(netTransfer, account.currency)}</b><small>{flowPeriodLabel}淨轉帳</small></span>
       </div>
+      {rewardCap ? <div className={`card-cap-box is-${rewardCap.status}`}>
+        <div className="card-cap-head">
+          <span>本期回饋額度（{rewardCap.periodLabel}）</span>
+          <strong>{rewardCap.status === 'over' ? `已超過 ${money(rewardCap.spent - rewardCap.cap, account.currency)}` : `剩 ${money(rewardCap.remaining, account.currency)}`}</strong>
+        </div>
+        <div className="card-cap-bar"><i style={{ width: `${Math.round(rewardCap.ratio * 100)}%` }} /></div>
+        <div className="card-cap-foot">
+          <span>已刷 {money(rewardCap.spent, account.currency)} / {money(rewardCap.cap, account.currency)}</span>
+          {!rewardCap.hasClosingDay ? <span>未設結帳日・暫算本月</span> : null}
+        </div>
+      </div> : null}
       <footer>{account.type === 'credit_card' ? <button type="button" onClick={() => onPush({ name: 'card-statements', id: account.id })}><ReceiptText />帳單對帳</button> : null}<button type="button" onClick={() => onPush({ name: 'account-form', id: account.id })}><SlidersHorizontal />帳戶設定</button><button type="button" onClick={() => onPush({ name: 'account-adjust', id: account.id })}><Scale />調整餘額</button></footer>
     </section>
     <section className="workspace-section"><div className="section-heading"><h2>這個帳戶的明細</h2><span><button className={`account-filter-button ${hasActiveFilter ? 'active' : ''}`} type="button" onClick={() => onPush({ name: 'transaction-filter', id: account.id })}><SlidersHorizontal />篩選</button></span></div><div className="account-period-tabs filter-chips" role="group" aria-label="帳戶明細期間">{(['year', 'all'] as AccountPeriod[]).map((value) => <button className={!hasCustomDates && period === value ? 'active' : ''} key={value} type="button" onClick={() => choosePeriod(value)}>{accountPeriodLabels[value]}</button>)}</div>{hasCustomDates ? <div className="account-custom-period"><span><small>自訂期間</small><b>{customRangeLabel}</b></span><button type="button" onClick={() => onFilterChange({ ...filter, from: '', to: '' })}>清除日期</button></div> : null}<TransactionRows transactions={related} data={store.data} onEdit={onEditTransaction} accountContext={account} /></section>
@@ -992,6 +1005,7 @@ function AccountFormPage({ store, accountId, onDone, currentUid, partnerUid }: {
   const [closingDay, setClosingDay] = useState(String(existing?.creditCard?.closingDay ?? 12))
   const [paymentDay, setPaymentDay] = useState(String(existing?.creditCard?.paymentDay ?? 28))
   const [paymentAccountId, setPaymentAccountId] = useState(existing?.creditCard?.defaultPaymentAccountId ?? '')
+  const [rewardCap, setRewardCap] = useState(existing?.creditCard?.rewardCapMinor ? String(fromMinor(existing.creditCard.rewardCapMinor, existing.currency)) : '')
   const [note, setNote] = useState(existing?.note ?? '')
   const [owner, setOwner] = useState<'mine' | 'partner' | 'shared'>(() => existing?.ownerUid ? existing.ownerUid === currentUid ? 'mine' : 'partner' : 'shared')
   const [error, setError] = useState('')
@@ -1010,7 +1024,7 @@ function AccountFormPage({ store, accountId, onDone, currentUid, partnerUid }: {
       referenceRateMode: isTwd ? undefined : rateMode,
       referenceRateDate: isTwd ? undefined : manualRateChanged ? todayIso() : existing?.referenceRateDate,
       referenceRateSource: isTwd ? undefined : rateMode === 'manual' ? 'manual' : existing?.referenceRateSource,
-      creditCard: type === 'credit_card' ? { closingDay: numberValue(closingDay), paymentDay: numberValue(paymentDay), defaultPaymentAccountId: paymentAccountId || undefined } : undefined,
+      creditCard: type === 'credit_card' ? { closingDay: numberValue(closingDay), paymentDay: numberValue(paymentDay), defaultPaymentAccountId: paymentAccountId || undefined, rewardCapMinor: Number(rewardCap) > 0 ? toMinor(Number(rewardCap), currency.toUpperCase()) : undefined } : undefined,
       note: note || undefined,
     })
     onDone()
@@ -1022,7 +1036,7 @@ function AccountFormPage({ store, accountId, onDone, currentUid, partnerUid }: {
     <label><span>幣別</span><select value={currency} disabled={currencyLocked} onChange={(event) => setCurrency(event.target.value)}>{!currencyOptions.some(([value]) => value === currency) ? <option value={currency}>{currency}</option> : null}{currencyOptions.map(([value, label]) => <option value={value} key={value}>{label}</option>)}</select>{currencyLocked ? <small>已有交易紀錄，為避免改寫歷史金額，幣別不可變更。</small> : null}</label>
     <label><span>初始餘額</span><CalculatorInput value={openingBalance} onValueChange={setOpeningBalance} disabled={Boolean(existing)} /><small>{existing ? '建立後請使用「調整餘額」，保留帳務紀錄。' : type === 'credit_card' ? '還沒繳的錢填負數（例如 -4000），先預存進去的錢填正數。' : '目前這個帳戶裡實際有多少錢。'}</small></label>
     {currency.toUpperCase() !== 'TWD' ? <><label><span>匯率更新方式</span><select value={rateMode} onChange={(event) => setRateMode(event.target.value as 'auto' | 'manual')}><option value="auto">每日自動更新</option><option value="manual">手動設定</option></select></label><label><span>1 {currency.toUpperCase()} 約等於多少 TWD</span><CalculatorInput value={rate} onValueChange={setRate} disabled={rateMode === 'auto'} /><small>{rateMode === 'auto' ? `由公開匯率每日更新${existing?.referenceRateDate ? `・資料日期 ${existing.referenceRateDate}` : ''}` : '手動匯率會保留，直到你改回自動更新。'}</small></label></> : null}
-    {type === 'credit_card' ? <><div className="form-columns"><label><span>結帳日</span><input inputMode="numeric" value={closingDay} onChange={(event) => setClosingDay(event.target.value)} /></label><label><span>繳款日</span><input inputMode="numeric" value={paymentDay} onChange={(event) => setPaymentDay(event.target.value)} /></label></div><label><span>預設扣款帳戶</span><select value={paymentAccountId} onChange={(event) => setPaymentAccountId(event.target.value)}><option value="">不指定</option>{activeSorted(store.data.accounts).filter((item) => item.type !== 'credit_card' && item.id !== existing?.id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></> : null}
+    {type === 'credit_card' ? <><div className="form-columns"><label><span>結帳日</span><input inputMode="numeric" value={closingDay} onChange={(event) => setClosingDay(event.target.value)} /></label><label><span>繳款日</span><input inputMode="numeric" value={paymentDay} onChange={(event) => setPaymentDay(event.target.value)} /></label></div><label><span>本期回饋加碼上限（選填）</span><input inputMode="numeric" value={rewardCap} onChange={(event) => setRewardCap(event.target.value)} placeholder="例如大戶卡填 16000，留空不顯示" /></label><label><span>預設扣款帳戶</span><select value={paymentAccountId} onChange={(event) => setPaymentAccountId(event.target.value)}><option value="">不指定</option>{activeSorted(store.data.accounts).filter((item) => item.type !== 'credit_card' && item.id !== existing?.id).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label></> : null}
     <ToggleRow label="計入淨資產" checked={include} onChange={setInclude} />
     <IconChooser value={iconKey} onChange={setIconKey} />
     <label><span>備註</span><textarea placeholder="可留空" value={note} onChange={(event) => setNote(event.target.value)} /></label>

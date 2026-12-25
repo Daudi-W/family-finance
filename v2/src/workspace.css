@@ -1005,3 +1005,38 @@ input[readonly][inputmode="none"] {
     background: var(--paper-soft);
   }
 }
+
+.card-cap-box {
+  margin: 12px 0 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(53, 86, 92, 0.05);
+  border: 1px solid rgba(53, 86, 92, 0.1);
+}
+.card-cap-head, .card-cap-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #566e72;
+}
+.card-cap-head strong { font-size: 13px; color: #35565c; }
+.card-cap-box.is-warn .card-cap-head strong { color: #b5831d; }
+.card-cap-box.is-over .card-cap-head strong { color: #d65a3d; }
+.card-cap-bar {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(53, 86, 92, 0.12);
+  overflow: hidden;
+  margin: 7px 0 6px;
+}
+.card-cap-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #5f8734;
+  transition: width 0.2s ease;
+}
+.card-cap-box.is-warn .card-cap-bar i { background: #c89836; }
+.card-cap-box.is-over .card-cap-bar i { background: #e87658; }

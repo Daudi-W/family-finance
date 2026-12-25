@@ -43,6 +43,8 @@ export type Account = BaseDocument & {
     closingDay: number
     paymentDay: number
     defaultPaymentAccountId?: string
+    /** 本期回饋加碼消費上限（例如大戶卡 16000）；留空不顯示額度進度條。 */
+    rewardCapMinor?: number
   }
   /**
    * 信用卡帳單對帳：key 是該期結帳日（YYYY-MM-DD），存使用者照帳單填的「本期新增款項」。

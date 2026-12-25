@@ -357,6 +357,42 @@ export function cardStatementStatus(period: CardStatementPeriod, charges: number
   return statementMinor === charges ? 'matched' : 'mismatch'
 }
 
+export type CardRewardCapSummary = {
+  spent: number
+  cap: number
+  remaining: number
+  ratio: number
+  periodLabel: string
+  hasClosingDay: boolean
+  status: 'ok' | 'warn' | 'over'
+}
+
+/** 計算信用卡本期回饋加碼消費進度；有結帳日依帳單週期，未設則依本月。 */
+export function cardRewardCapSummary(account: Account, transactions: FinanceTransaction[], today = todayIso()): CardRewardCapSummary | null {
+  const cap = account.creditCard?.rewardCapMinor
+  if (account.type !== 'credit_card' || !cap || cap <= 0) return null
+  const closingDay = account.creditCard?.closingDay
+  let period: CardStatementPeriod
+  if (closingDay && closingDay >= 1 && closingDay <= 31) {
+    const periods = cardStatementPeriods(closingDay, account.creditCard?.paymentDay || closingDay, today, today)
+    period = periods[0]
+  } else {
+    const [year, month] = today.split('-').map(Number)
+    const from = `${year}-${String(month).padStart(2, '0')}-01`
+    const closingDate = dayInMonth(year, month, 31)
+    const prevYear = month === 1 ? year - 1 : year
+    const prevMonth = month === 1 ? 12 : month - 1
+    period = { from, closingDate, paymentDate: closingDate, previousFrom: `${prevYear}-${String(prevMonth).padStart(2, '0')}-01` }
+  }
+  const { charges } = cardStatementSummary(account, transactions, period)
+  const spent = Math.max(0, charges)
+  const remaining = Math.max(0, cap - spent)
+  const ratio = Math.min(1, spent / cap)
+  const fmt = (iso: string) => `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}`
+  const status: 'ok' | 'warn' | 'over' = spent >= cap ? 'over' : ratio >= 0.75 ? 'warn' : 'ok'
+  return { spent, cap, remaining, ratio, periodLabel: `${fmt(period.from)}–${fmt(period.closingDate)}`, hasClosingDay: Boolean(closingDay), status }
+}
+
 export function monthRange(period: '本月' | '近三個月' | '今年', now = todayIso()) {
   const [year, month] = now.split('-').map(Number)
   if (period === '本月') return { from: `${year}-${String(month).padStart(2, '0')}-01`, to: `${year}-${String(month).padStart(2, '0')}-31` }

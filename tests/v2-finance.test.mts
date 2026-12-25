@@ -13,6 +13,7 @@ import {
   advancePeopleRows,
   calculateBalances,
   calculateNetWorth,
+  cardRewardCapSummary,
   cardStatementBoundary,
   cardStatementPeriods,
   cardStatementStatus,
@@ -287,4 +288,33 @@ test('驗收資料：差額剛好是跨期的幾筆時提示改算下期，改�
   const after = card({ 'may-17': true, 'jul-19-a': true, 'jul-19-b': true })
   assert.deepEqual([june, july, august].map((period) => cardStatementSummary(after, transactions, period)).map(({ charges, closingBalance }) => [charges, closingBalance]), [[275, 275], [2_812, 2_812], [4_425, 4_425]])
   assert.equal(ids(after, july, 2_812), null)
+})
+
+test('信用卡本期回饋額度進度依結帳日計算，排除繳卡費並正確區分 ok/warn/over', () => {
+  const data = buildDemoData()
+  const baseCard = data.accounts.find((a) => a.type === 'credit_card')!
+  const card = { ...baseCard, creditCard: { closingDay: 20, paymentDay: 5, rewardCapMinor: 16000 } }
+  const makeTx = (id: string, occurredOn: string, deltaMinor: number, kind: 'expense' | 'transfer' = 'expense') => ({
+    ...data.transactions[0],
+    id,
+    kind,
+    occurredOn,
+    voidedAt: undefined,
+    accountMoves: [{ accountId: card.id, deltaMinor }],
+  })
+  const txs = [
+    makeTx('old', '2026-12-19', 5000),
+    makeTx('in1', '2026-12-21', 12500),
+    makeTx('pay', '2026-12-22', -8000, 'transfer'),
+  ]
+  const warn = cardRewardCapSummary(card, txs, '2026-12-25')!
+  assert.equal(warn.spent, 12500)
+  assert.equal(warn.remaining, 3500)
+  assert.equal(warn.status, 'warn')
+  assert.equal(warn.periodLabel, '12/21–1/20')
+
+  const over = cardRewardCapSummary(card, [...txs, makeTx('in2', '2026-12-24', 4000)], '2026-12-25')!
+  assert.equal(over.spent, 16500)
+  assert.equal(over.remaining, 0)
+  assert.equal(over.status, 'over')
 })
